@@ -7,6 +7,14 @@ use Illuminate\Queue\SqsQueue;
 
 class SnsAwareSqsQueue extends SqsQueue
 {
+    /**
+     * Get the number of jobs ready to be processed (for Horizon auto-scaling).
+     */
+    public function readyNow($queue = null): int
+    {
+        return $this->size($queue);
+    }
+
     public function pop($queue = null)
     {
         $response = $this->sqs->receiveMessage([
@@ -16,7 +24,7 @@ class SnsAwareSqsQueue extends SqsQueue
             'WaitTimeSeconds' => 20,
         ]);
 
-        if (!is_null($response['Messages']) && count($response['Messages']) > 0) {
+        if (! is_null($response['Messages']) && count($response['Messages']) > 0) {
             return $this->createSnsAwareJob($response['Messages'][0], $queue);
         }
 
@@ -29,20 +37,46 @@ class SnsAwareSqsQueue extends SqsQueue
 
         // Check if this is an SNS message
         if (isset($body['Type']) && $body['Type'] === 'Notification') {
-            // Wrap SNS message in our custom job
-            $payload = [
-                'uuid' => $message['MessageId'],
-                'displayName' => ProcessSnsMessage::class,
-                'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
-                'maxTries' => null,
-                'timeout' => null,
-                'data' => [
-                    'commandName' => ProcessSnsMessage::class,
-                    'command' => serialize(new ProcessSnsMessage($body)),
-                ],
-            ];
+            try {
+                \Log::info('Creating SNS-aware job', [
+                    'message_id' => $message['MessageId'],
+                    'sns_type' => $body['Type'],
+                ]);
 
-            $message['Body'] = json_encode($payload);
+                // Create the job instance
+                $jobInstance = new ProcessSnsMessage($body);
+
+                // Wrap SNS message in Laravel job format
+                $payload = [
+                    'uuid' => \Illuminate\Support\Str::uuid()->toString(),
+                    'displayName' => ProcessSnsMessage::class,
+                    'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+                    'maxTries' => 3,
+                    'maxExceptions' => null,
+                    'failOnTimeout' => false,
+                    'backoff' => 30,
+                    'timeout' => 60,
+                    'retryUntil' => null,
+                    'data' => [
+                        'commandName' => ProcessSnsMessage::class,
+                        'command' => serialize($jobInstance),
+                    ],
+                ];
+
+                $message['Body'] = json_encode($payload);
+
+                \Log::info('SNS job wrapped successfully', [
+                    'payload_uuid' => $payload['uuid'],
+                    'display_name' => $payload['displayName'],
+                ]);
+
+            } catch (\Exception $e) {
+                \Log::error('Failed to create SNS-aware job', [
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+                throw $e;
+            }
         }
 
         return new \Illuminate\Queue\Jobs\SqsJob(
@@ -53,5 +87,15 @@ class SnsAwareSqsQueue extends SqsQueue
             $queue ?: $this->default
         );
     }
+    public function size($queue = null)
+    {
+        $response = $this->sqs->getQueueAttributes([
+            'QueueUrl' => $this->getQueue($queue),
+            'AttributeNames' => ['ApproximateNumberOfMessages'],
+        ]);
 
+        $attributes = $response->get('Attributes');
+
+        return (int) ($attributes['ApproximateNumberOfMessages'] ?? 0);
+    }
 }

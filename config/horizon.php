@@ -197,16 +197,16 @@ return [
     */
 
     'defaults' => [
-        'supervisor-sqs' => [
-            'connection' => 'redis',
-            'queue' => ['default'],
+        'supervisor-sns' => [
+            'connection' => 'sns-sqs',
+            'queue' => ['report-service-queue'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             'maxProcesses' => 1,
             'maxTime' => 0,
             'maxJobs' => 0,
             'memory' => 128,
-            'tries' => 1,
+            'tries' => 3,
             'timeout' => 60,
             'nice' => 0,
         ],
@@ -214,7 +214,7 @@ return [
 
     'environments' => [
         'production' => [
-            'supervisor-sqs' => [
+            'supervisor-sns' => [
                 'maxProcesses' => 10,
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
@@ -222,7 +222,7 @@ return [
         ],
 
         'local' => [
-            'supervisor-sqs' => [
+            'supervisor-sns' => [
                 'maxProcesses' => 3,
             ],
         ],
