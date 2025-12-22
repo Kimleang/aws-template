@@ -223,7 +223,16 @@ return [
 
         'local' => [
             'supervisor-sns' => [
-                'maxProcesses' => 3,
+                'connection' => 'sqs',  // ← Changed from 'sns-sqs' to 'sqs'
+                'queue' => ['report-service-queue'],
+                'balance' => 'simple',
+                'processes' => 3,  // ← For simple balance, use 'processes' not 'maxProcesses'
+                'maxTime' => 0,
+                'maxJobs' => 0,
+                'memory' => 128,
+                'tries' => 3,
+                'timeout' => 60,
+                'nice' => 0,
             ],
         ],
     ],
